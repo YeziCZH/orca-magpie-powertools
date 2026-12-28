@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Magpie Speed</title>
+<style>
+  :root {
+    --bg: var(--orca-background, #141413);
+    --fg: var(--orca-foreground, #ecebe5);
+    --card: var(--orca-card, #1c1c1a);
+    --muted-fg: var(--orca-muted-foreground, #9e9c93);
+    --muted: var(--orca-muted, #242421);
+    --border: var(--orca-border, rgba(255,250,240,0.08));
+    --accent: #da9a6e;
+    --ok: #7ec894;
+    --warn: #e2be76;
+    --err: #e07a7a;
+    --info: #8ab4f8;
+    --radius: var(--orca-radius, 10px);
+    color-scheme: dark;
+  }
+  html.light {
+    --bg: var(--orca-background, #fafafa);
+    --fg: var(--orca-foreground, #181817);
+    --card: var(--orca-card, #ffffff);
+    --muted-fg: var(--orca-muted-foreground, #686660);
+    --muted: var(--orca-muted, #f0efe9);
+    --border: var(--orca-border, rgba(20,20,18,0.1));
+    --accent: #c06b36;
+    --ok: #1f8a4c;
+    --warn: #b27b0f;
+    --err: #c93b3b;
+    --info: #2563eb;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
+  body {
+    font: 12px/1.45 "Segoe UI Variable Text", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mono { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--ok); flex-shrink: 0; }
+  .dot.err { background: var(--err); }
+  .title { font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .sub { font-size: 10.5px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn {
+    height: 24px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--muted); color: var(--fg);
+    font-size: 11px; cursor: pointer;
+  }
+  .btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .select {
+    width: 100%; height: 26px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--card); color: var(--fg); font-size: 11px; padding: 0 6px; outline: none;
+  }
+  .select:focus { border-color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  }
+  .kpi-l { font-size: 10.5px; color: var(--muted-fg); }
+  .kpi-v { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .kpi-s { font-size: 10px; color: var(--muted-fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-accent { color: var(--accent); }
+  .c-ok { color: var(--ok); }
+  .c-warn { color: var(--warn); }
+  .c-err { color: var(--err); }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .card-t { font-size: 11px; font-weight: 600; color: var(--muted-fg); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .chip {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+    font-size: 10px; border: 1px solid var(--border); background: var(--muted); color: var(--muted-fg); white-space: nowrap;
+  }
+  .chip.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 11%, transparent); }
+  .chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 11%, transparent); }
+  .chip.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 38%, transparent); background: color-mix(in srgb, var(--err) 12%, transparent); }
+  .chip.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .chip.info { color: var(--info); border-color: color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 11%, transparent); }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11px; }
+  .kv-k { color: var(--muted-fg); white-space: nowrap; }
+  .kv-v { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
+  .bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--muted); gap: 1px; }
+  .bar > div { height: 100%; min-width: 2px; }
+  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 8px; font-size: 10px; color: var(--muted-fg); }
+  .leg { display: flex; justify-content: space-between; gap: 4px; }
+  .leg-l { display: inline-flex; align-items: center; gap: 4px; }
+  .sw { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+  .req-list { display: flex; flex-direction: column; gap: 5px; }
+  .req { padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+  .req.is-err { border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
+  .req-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; }
+  .req-m { display: flex; flex-wrap: wrap; gap: 8px; font-size: 10px; color: var(--muted-fg); }
+  .note { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--muted); font-size: 11px; color: var(--muted-fg); }
+  .note.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-size: 9.5px; color: var(--muted-fg); padding: 4px 3px; border-bottom: 1px solid var(--border); font-weight: 600; }
+  td { padding: 5px 3px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); vertical-align: middle; }
+  th.r, td.r { text-align: right; }
+  .mname { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  svg { width: 100%; display: block; }
+  .spark-group { display: flex; flex-direction: column; gap: 10px; }
+  .spark-block { display: flex; flex-direction: column; gap: 4px; }
+  .spark-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+  .spark-meta strong { font-weight: 600; font-size: 10.5px; }
+  .spark-wrap { position: relative; }
+  .spark-svg { width: 100%; height: 42px; display: block; overflow: visible; }
+  .spark-svg.sm { height: 34px; }
+  .spark-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 2px var(--card);
+    pointer-events: none;
+  }
+  .empty { text-align: center; color: var(--muted-fg); padding: 14px 6px; font-size: 11px; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="title-row">
+      <span id="dot" class="dot"></span>
+      <span class="title">Magpie Speed</span>
+      <span id="clock" class="sub"></span>
+    </div>
+    <button id="refresh" class="btn" type="button">↻ 刷新</button>
+  </div>
+  <div id="content"><div class="empty">正在读取本地 Magpie 遥测...</div></div>
+<script type="module">
+  const host = globalThis.orca;
+  const $ = (id) => document.getElementById(id);
+  let manualKey = '';
+  let loading = false;
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtNum = (n) => {
+    const v = Number(n || 0);
+    if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+    if (v >= 1e4) return (v / 1e3).toFixed(1) + 'k';
+    if (v >= 1e3) return (v / 1e3).toFixed(2) + 'k';
+    return String(Math.round(v));
+  };
+  const fmtKB = (b) => b >= 1048576 ? (b / 1048576).toFixed(2) + ' MB' : b >= 1024 ? (b / 1024).toFixed(1) + ' KB' : Math.round(b || 0) + ' B';
+  const fmtMs = (ms) => (ms == null || ms <= 0) ? '—' : ms >= 1000 ? (ms / 1000).toFixed(2) + 's' : Math.round(ms) + 'ms';
+  const fmtPct = (r) => r == null ? '—' : (r * 100).toFixed(1) + '%';
+  const fmtSpd = (v) => v == null ? '—' : v.toFixed(1);
+  const fmtClk = (iso) => {
+    const d = new Date(iso || '');
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = (x) => String(x).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const base = (s) => { const i = String(s || '').indexOf('/'); return i >= 0 ? s.slice(i + 1) : (s || ''); };
+  const ago = (iso) => {
+    const ts = Date.parse(iso || '');
+    if (!Number.isFinite(ts)) return '—';
+    const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    return sec < 60 ? `${sec}s 前` : sec < 3600 ? `${Math.floor(sec / 60)}m 前` : `${Math.floor(sec / 3600)}h 前`;
+  };
+
+  function applyTheme(t) {
+    const scheme = t?.colorScheme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.classList.toggle('light', scheme === 'light');
+  }
+  applyTheme(host?.theme);
+  try { host?.on?.('theme.changed', applyTheme); } catch {}
+
+  function smoothPath(pts) {
+    if (!pts.length) return '';
+    if (pts.length === 1) return `M ${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+    let d = `M ${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      // Monotone-friendly soft Catmull-Rom with clamped vertical overshoot
+      const minY = Math.min(p1[1], p2[1]);
+      const maxY = Math.max(p1[1], p2[1]);
+      const clampY = (y) => Math.max(minY, Math.min(maxY, y));
+      const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const cp1y = clampY(p1[1] + (p2[1] - p0[1]) / 6);
+      const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const cp2y = clampY(p2[1] - (p3[1] - p1[1]) / 6);
+      d += ` C ${cp1x.toFixed(2)},${cp1y.toFixed(2)} ${cp2x.toFixed(2)},${cp2y.toFixed(2)} ${p2[0].toFixed(2)},${p2[1].toFixed(2)}`;
+    }
+    return d;
+  }
+
+  function renderSpark(values, { maxVal, stroke, gradId, stopColor, heightClass = '', labels = [] }) {
+    const W = 280, H = heightClass ? 34 : 42, padX = 3, padY = 4;
+    const plotW = W - padX * 2, plotH = H - padY * 2;
+    const denom = Math.max(maxVal, 1e-6);
+    const step = values.length > 1 ? plotW / (values.length - 1) : 0;
+    const pts = values.map((v, i) => [
+      padX + (values.length > 1 ? i * step : plotW / 2),
+      padY + (1 - Math.max(0, Math.min(1, v / denom))) * plotH,
+    ]);
+    const lineD = smoothPath(pts);
+    const firstX = pts[0][0].toFixed(2);
+    const lastPt = pts[pts.length - 1];
+    const baseY = (H - padY).toFixed(2);
+    const areaD = `${lineD} L ${lastPt[0].toFixed(2)},${baseY} L ${firstX},${baseY} Z`;
+    const lastXPct = ((lastPt[0] / W) * 100).toFixed(2);
+    const lastYPct = ((lastPt[1] / H) * 100).toFixed(2);
+    const hitCols = pts.map((p, i) => {
+      const cw = values.length > 1 ? plotW / (values.length - 1) : plotW;
+      const x = Math.max(0, p[0] - cw / 2);
+      return `<rect x="${x.toFixed(1)}" y="0" width="${cw.toFixed(1)}" height="${H}" fill="transparent"><title>${esc(labels[i] || '')}</title></rect>`;
+    }).join('');
+
+    return `<div class="spark-wrap">
+      <svg class="spark-svg ${heightClass}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${stopColor}" stop-opacity="0.26" />
+            <stop offset="100%" stop-color="${stopColor}" stop-opacity="0.0" />
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${baseY}" x2="${W - padX}" y2="${baseY}" stroke="rgba(255,250,240,0.06)" stroke-width="1" />
+        <path d="${areaD}" fill="url(#${gradId})" />
+        <path d="${lineD}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+        ${hitCols}
+      </svg>
+      <span class="spark-dot" style="left:${lastXPct}%;top:${lastYPct}%;background:${stroke}"></span>
+    </div>`;
+  }
+
+  function renderChart(trend) {
+    if (!trend || trend.length < 2) return '<div class="empty" style="padding:8px 0">至少 2 轮成功请求后显示趋势图</div>';
+    const spdVals = trend.map((r) => r.tokPerSec || 0);
+    const cacheVals = trend.map((r) => r.cacheHit != null ? r.cacheHit * 100 : 0);
+    const maxS = Math.max(10, ...spdVals);
+    const lastS = spdVals[spdVals.length - 1];
+    const lastC = cacheVals[cacheVals.length - 1];
+    const avgC = cacheVals.reduce((a, b) => a + b, 0) / cacheVals.length;
+    const labels = trend.map((r) => `${fmtClk(r.t)} · ${fmtSpd(r.tokPerSec)} tok/s · TTFT ${fmtMs(r.ttft)} · 缓存 ${fmtPct(r.cacheHit)}`);
+
+    return `<div class="spark-group">
+      <div class="spark-block">
+        <div class="spark-meta">
+          <span>生成速度</span>
+          <span><strong class="c-accent mono">${lastS.toFixed(1)}</strong> tok/s · 峰值 <span class="mono">${maxS.toFixed(0)}</span></span>
+        </div>
+        ${renderSpark(spdVals, { maxVal: maxS, stroke: '#da9a6e', gradId: 'nptSpdGrad', stopColor: '#da9a6e', labels })}
+      </div>
+      <div class="spark-block">
+        <div class="spark-meta">
+          <span>缓存命中率</span>
+          <span><strong class="c-ok mono">${lastC.toFixed(1)}%</strong> · 均值 <span class="mono">${avgC.toFixed(1)}%</span></span>
+        </div>
+        ${renderSpark(cacheVals, { maxVal: 100, stroke: '#7ec894', gradId: 'nptCacheGrad', stopColor: '#7ec894', heightClass: 'sm', labels })}
+      </div>
+    </div>`;
+  }
+
+  function renderParts(lp) {
+    if (!lp?.upParts) return '';
+    const sys = lp.upParts.system || 0, tools = lp.upParts.tools || 0, imgs = lp.upParts.images || 0;
+    const total = Math.max(lp.upBytes || 0, sys + tools + imgs, 1);
+    const other = Math.max(0, total - (sys + tools + imgs));
+    const segs = [
+      { l: 'System', b: sys, c: '#7aa2f7' },
+      { l: 'Tools', b: tools, c: '#e2be76' },
+      { l: 'Images', b: imgs, c: '#b89ae8' },
+      { l: '正文/其他', b: other, c: '#da9a6e' },
+    ].filter((x) => x.b > 0);
+    return `<div class="card">
+      <div class="card-head"><span class="card-t">上下文请求体拆解</span><span class="sub mono">${fmtKB(total)}</span></div>
+      <div class="bar">${segs.map((s) => `<div style="width:${Math.max(1.5, (s.b / total) * 100)}%;background:${s.c}" title="${s.l}: ${fmtKB(s.b)}"></div>`).join('')}</div>
+      <div class="legend">${segs.map((s) => `<div class="leg"><span class="leg-l"><i class="sw" style="background:${s.c}"></i>${s.l}</span><span class="mono">${fmtKB(s.b)}</span></div>`).join('')}</div>
+    </div>`;
+  }
+
+  function render(p) {
+    $('dot').className = 'dot' + (p.error ? ' err' : '');
+    $('clock').textContent = fmtClk(p.updatedAt);
+    const badge = {
+      exact: ['ok', '已精确绑定'],
+      agent: ['info', '按当前 Agent 匹配'],
+      manual: ['info', '手动查看'],
+      latest: ['warn', '最近活跃会话'],
+    }[p.mode] || ['', '—'];
+
+    const parts = [];
+    if (p.error) parts.push(`<div class="note err">${esc(p.error)}</div>`);
+    if (!p.sessions.length) {
+      parts.push('<div class="empty">暂无 Magpie 请求记录，发一条消息后会自动显示。</div>');
+      $('content').innerHTML = parts.join('');
+      return;
+    }
+
+    parts.push(`<div class="card" style="gap:5px">
+      <div class="card-head"><span class="card-t">追踪会话</span><span class="chip ${badge[0]}">${badge[1]}</span></div>
+      <select id="sess" class="select">${p.sessions.map((s) => `<option value="${esc(s.key)}" ${s.key === p.selectedKey ? 'selected' : ''}>${esc(s.agent)} · ${esc(s.model)} · ${s.count}次 · ${fmtClk(s.t)}</option>`).join('')}</select>
+    </div>`);
+
+    const l = p.latest, sum = p.summary;
+    if (l) {
+      parts.push(`<div class="grid2">
+        <div class="kpi"><span class="kpi-l">生成速度 (tok/s)</span><span class="kpi-v c-accent">${fmtSpd(l.tokPerSec ?? sum.avgSpeed)}</span><span class="kpi-s">均值 ${fmtSpd(sum.avgSpeed)} · P50 ${fmtSpd(sum.p50Speed)}</span></div>
+        <div class="kpi"><span class="kpi-l">首字耗时 (TTFT)</span><span class="kpi-v ${l.slowTtft ? 'c-warn' : ''}">${fmtMs(l.ttft)}</span><span class="kpi-s">P50 ${fmtMs(sum.p50Ttft)} · P95 ${fmtMs(sum.p95Ttft)}</span></div>
+        <div class="kpi"><span class="kpi-l">缓存命中率</span><span class="kpi-v ${sum.cacheHit != null && sum.cacheHit >= 0.6 ? 'c-ok' : ''}">${fmtPct(sum.cacheHit)}</span><span class="kpi-s">读 ${fmtNum(sum.cacheRead)} / 总 ${fmtNum(sum.totalIn)}</span></div>
+        <div class="kpi"><span class="kpi-l">本会话 Token</span><span class="kpi-v">${fmtNum(sum.totalIn + sum.totalOut)}</span><span class="kpi-s ${sum.errs > 0 ? 'c-err' : ''}">出 ${fmtNum(sum.totalOut)} · ${sum.reqs}次${sum.errs > 0 ? ` · 错${sum.errs}` : ''}</span></div>
+      </div>`);
+
+      const reqDisp = l.modelRewritten ? `${base(l.req)} → ${base(l.served)}` : base(l.served || l.req || l.model);
+      parts.push(`<div class="card">
+        <div class="card-head"><span class="card-t">服务路由与限额</span><span class="sub">${esc(p.orcaAgent?.state || '')}</span></div>
+        <div class="chips">
+          <span class="chip accent">${esc(l.agent)}</span>
+          <span class="chip">${esc(l.provider)}</span>
+          ${l.effort ? `<span class="chip ${l.effortChanged ? 'warn' : 'info'}">effort: ${l.effortChanged ? `${esc(l.askedEffort)}→${esc(l.effort)}` : esc(l.effort)}</span>` : ''}
+          ${l.isGroupRoute ? '<span class="chip info">路由分组</span>' : ''}
+          ${l.modelRewritten ? '<span class="chip warn">模型改写</span>' : ''}
+        </div>
+        <div class="kv"><span class="kv-k">请求 / 实际</span><span class="kv-v mono">${esc(reqDisp)}</span></div>
+        <div class="kv"><span class="kv-k">协议路径</span><span class="kv-v mono">${esc(l.ep || '—')}</span></div>
+        <div class="kv"><span class="kv-k">压缩 / 输出上限</span><span class="kv-v mono">${p.limits?.compactAt ? fmtNum(p.limits.compactAt) : '默认'} / ${p.limits?.maxOut ? fmtNum(p.limits.maxOut) : '默认'}</span></div>
+      </div>`);
+    }
+
+    if (p.latestWithParts) parts.push(renderParts(p.latestWithParts));
+
+    parts.push(`<div class="card">
+      <div class="card-head"><span class="card-t">近期吞吐与缓存趋势</span><span class="sub">最近 ${p.trend.length} 轮</span></div>
+      ${renderChart(p.trend)}
+    </div>`);
+
+    if (p.byModel?.length) {
+      parts.push(`<div class="card">
+        <div class="card-head"><span class="card-t">今日各模型速度对比</span><span class="sub">${p.todaySummary.reqs} 次 · 缓存 ${fmtPct(p.todaySummary.cacheHit)}</span></div>
+        <table>
+          <thead><tr><th>模型</th><th class="r">次</th><th class="r">t/s</th><th class="r">TTFT</th><th class="r">缓存</th></tr></thead>
+          <tbody>${p.byModel.map((m) => `<tr><td class="mname mono" title="${esc(m.key)}">${esc(base(m.key))}</td><td class="r">${m.reqs}</td><td class="r c-accent">${fmtSpd(m.p50Speed)}</td><td class="r">${fmtMs(m.p50Ttft)}</td><td class="r">${fmtPct(m.cacheHit)}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>`);
+    }
+
+    if (p.recent?.length) {
+      parts.push(`<div class="card">
+        <div class="card-head"><span class="card-t">本会话最近请求</span><span class="sub">${p.summary.reqs} 条</span></div>
+        <div class="req-list">${p.recent.map((r) => `
+          <div class="req ${r.isErr ? 'is-err' : ''}">
+            <div class="req-top">
+              <span class="mono">${fmtClk(r.t)}</span>
+              <span class="chips">${r.anomalies.length ? r.anomalies.map((t) => `<span class="chip ${t.tone}">${esc(t.label)}</span>`).join('') : `<span class="chip ok">${r.status || 200}</span>`}</span>
+            </div>
+            <div class="req-m mono"><span>TTFT ${fmtMs(r.ttft)}</span><span>${fmtSpd(r.tokPerSec)} t/s</span><span>缓存 ${fmtPct(r.cacheHit)}</span><span>出 ${fmtNum(r.out)}</span></div>
+            ${r.err ? `<div style="font-size:10px;color:var(--err);word-break:break-word">${esc(r.err)}</div>` : ''}
+          </div>`).join('')}
+        </div>
+      </div>`);
+    }
+
+    if (p.servedList?.length) {
+      parts.push(`<div class="card">
+        <div class="card-head"><span class="card-t">上游渠道最近响应</span><span class="sub">served.json</span></div>
+        ${p.servedList.map((s) => `<div class="kv"><span class="mono">${esc(s.name)}</span><span class="chip ok">${ago(s.ts)}</span></div>`).join('')}
+      </div>`);
+    }
+
+    $('content').innerHTML = parts.join('');
+    const sel = $('sess');
+    if (sel) {
+      sel.addEventListener('change', (e) => {
+        manualKey = e.target.value;
+        void load(false);
+      });
+    }
+  }
+
+  async function load(force = false) {
+    if (loading) return;
+    loading = true;
+    try {
+      const payload = await host.plugin.request('magpie.snapshot', { sessionKey: manualKey, force });
+      render(payload);
+    } catch (err) {
+      $('dot').className = 'dot err';
+      $('content').innerHTML = `<div class="note err">读取失败：${esc(err?.message ?? err)}</div>`;
+    } finally {
+      loading = false;
+    }
+  }
+
+  $('refresh').addEventListener('click', () => void load(true));
+  try { host?.on?.('magpie.updated', () => void load(false)); } catch {}
+  void load(true);
+  setInterval(() => { if (!document.hidden) void load(false); }, 3000);
+</script>
+</body>
+</html>

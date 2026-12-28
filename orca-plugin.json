@@ -1,0 +1,78 @@
+{
+  "manifestVersion": 2,
+  "id": "magpie-powertools",
+  "name": "Magpie Speed",
+  "version": "0.1.0",
+  "execution": "trusted-worker",
+  "description": "实时读取本地 Magpie 日志，在底部状态栏与右侧栏显示生成速度 (tok/s)、首字耗时 (TTFT)、缓存命中率、实际服务模型、上下文拆解与异常告警。零网络请求、自动脱敏凭据。",
+  "author": {
+    "name": "YeziCZH",
+    "url": "https://github.com/YeziCZH"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/YeziCZH/orca-magpie-powertools",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "speed",
+        "title": "Magpie Speed",
+        "icon": "gauge",
+        "entry": "panel/index.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "toggleSidebar",
+        "title": "Magpie Speed: Show or hide the right sidebar",
+        "action": "sidebar.right.toggle"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "live",
+        "text": "—",
+        "icon": "gauge",
+        "tooltip": "Magpie Speed — 实时速度 / TTFT / 缓存命中率",
+        "command": "toggleSidebar"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "magpieDir",
+        "title": "Magpie config folder",
+        "description": "Leave empty to use ~/.config/magpie automatically.",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.config/magpie"
+      },
+      {
+        "key": "slowTtftMs",
+        "title": "Slow TTFT warning threshold (ms)",
+        "description": "Requests with TTFT at or above this value are flagged.",
+        "type": "number",
+        "default": 8000
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "agent:read"
+    }
+  ]
+}
