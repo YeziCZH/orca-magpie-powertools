@@ -6,7 +6,8 @@ import { join } from 'node:path';
 
 const STATUS_ID = 'live';
 const POLL_MS = 3000;
-const DEFAULT_SLOW_TTFT_MS = 8000;
+const STATUS_ALERT_MS = 15_000;
+const DEFAULT_SLOW_TTFT_MS = 15_000;
 
 let timer = null;
 let agentTimer = null;
@@ -91,9 +92,16 @@ function parseUsage(rawText, slowTtftMs) {
     const ttft = obj.ttft_ms != null ? Number(obj.ttft_ms) : null;
     const status = Number(obj.status || 0);
     const upstreamStatus = obj.upstream_status != null ? Number(obj.upstream_status) : null;
-    const isErr = status >= 400 || (upstreamStatus != null && upstreamStatus >= 400) || Boolean(obj.err);
+    const upstreamFailed = upstreamStatus != null && upstreamStatus >= 400;
+    const canceled = status === 499 && !upstreamFailed &&
+      (!obj.err || /^the agent cancell?ed the request[.]?$/i.test(String(obj.err).trim()));
+    const isErr = !canceled && (status >= 400 || upstreamFailed || Boolean(obj.err));
+    const completed = !isErr && !canceled;
+    // Magpie also logs search metadata without a model invocation.
+    if (obj.source === 'search' && !isErr && !totalIn && !outTok) continue;
+    const kind = obj.kind || (obj.source === 'search' ? 'web_search' : 'chat');
     const genMs = ttft != null && ms > ttft ? ms - ttft : ms;
-    const tokPerSec = !isErr && outTok >= 2 && genMs >= 50 ? outTok / (genMs / 1000) : null;
+    const tokPerSec = completed && outTok >= 2 && genMs >= 50 ? outTok / (genMs / 1000) : null;
     const cacheHit = totalIn > 0 ? cacheRead / totalIn : null;
 
     const reqStr = String(obj.req || obj.model || '');
@@ -103,7 +111,7 @@ function parseUsage(rawText, slowTtftMs) {
       !isGroupRoute && servedStr && reqStr && baseModel(servedStr).toLowerCase() !== baseModel(reqStr).toLowerCase()
     );
     const effortChanged = Boolean(obj.asked_effort && obj.effort && String(obj.asked_effort) !== String(obj.effort));
-    const slowTtft = !isErr && ttft != null && ttft >= slowTtftMs;
+    const slowTtft = completed && ttft != null && ttft >= slowTtftMs;
     const upParts = obj.up_parts && typeof obj.up_parts === 'object'
       ? {
           system: Number(obj.up_parts.system || 0),
@@ -117,6 +125,7 @@ function parseUsage(rawText, slowTtftMs) {
       t: obj.t || '',
       ts: Number.isFinite(ts) ? ts : 0,
       agent: String(obj.agent || 'unknown'),
+      kind: String(kind),
       provider: String(obj.provider || obj.host || 'unknown'),
       model: String(obj.model || baseModel(reqStr) || 'unknown'),
       req: reqStr,
@@ -134,8 +143,9 @@ function parseUsage(rawText, slowTtftMs) {
       tokPerSec,
       cacheHit,
       status,
+      canceled,
       isErr,
-      err: redactText(obj.err || '').slice(0, 260),
+      err: canceled ? '' : redactText(obj.err || '').slice(0, 260),
       session: String(obj.session || obj.native_session || ''),
       nativeSession: String(obj.native_session || ''),
       upBytes: Number(obj.up_bytes || 0),
@@ -150,21 +160,17 @@ function parseUsage(rawText, slowTtftMs) {
   }
 
   out.sort((a, b) => a.ts - b.ts);
-  const lastBySession = new Map();
+  const lastByStream = new Map();
   for (const r of out) {
-    if (r.session) {
-      const prev = lastBySession.get(r.session);
-      if (
-        prev &&
-        !r.isErr &&
-        !prev.isErr &&
-        prev.cacheRead >= 8000 &&
-        r.ts - prev.ts <= 5 * 60 * 1000 &&
-        r.cacheRead < prev.cacheRead * 0.5
-      ) {
-        r.cacheDrop = true;
+    if (r.canceled) continue;
+    if (r.session && !r.isErr && r.totalIn > 0 && r.ts) {
+      const key = JSON.stringify([r.session, r.provider, r.served || r.model, r.kind]);
+      const prev = lastByStream.get(key);
+      if (prev && prev.cacheRead >= 8000 && r.ts - prev.ts <= 5 * 60 * 1000) {
+        // A shorter prompt can read fewer tokens while keeping the same hit rate.
+        r.cacheDrop = r.cacheRead < prev.cacheRead * 0.5 && r.cacheHit < prev.cacheHit * 0.5;
       }
-      if (!r.isErr && r.totalIn > 0) lastBySession.set(r.session, r);
+      lastByStream.set(key, r);
     }
     const tags = [];
     if (r.isErr) tags.push({ key: 'err', label: `HTTP ${r.status || 'ERR'}`, tone: 'err' });
@@ -189,7 +195,7 @@ function summarize(records) {
     totalOut += r.out;
     if (r.anomalies.length) anomalies++;
     if (r.tokPerSec != null) speeds.push(r.tokPerSec);
-    if (!r.isErr && r.ttft != null) ttfts.push(r.ttft);
+    if (!r.canceled && !r.isErr && r.ttft != null) ttfts.push(r.ttft);
   }
   return {
     reqs,
@@ -288,8 +294,15 @@ function buildSessions(records) {
     g.count++;
     if (r.isErr) g.errs++;
     if (r.ts >= g.latest.ts) g.latest = r;
+    if (r.kind === 'chat' && !r.canceled) g.latestChat = r;
   }
-  return [...map.values()].sort((a, b) => b.latest.ts - a.latest.ts).slice(0, 30);
+  return [...map.values()]
+    .sort((a, b) => b.latest.ts - a.latest.ts)
+    .slice(0, 30)
+    .map(({ key, count, errs, latestChat, latest }) => {
+      const entry = latestChat || latest;
+      return { key, count, errs, agent: entry.agent, model: baseModel(entry.served || entry.model), ep: entry.ep, t: latest.t };
+    });
 }
 
 async function detectActiveOrcaSession(orca) {
@@ -333,9 +346,9 @@ async function buildPayload(orca, { sessionKey = '', force = false } = {}) {
     mode = 'exact';
   } else if (orcaAgent?.agent) {
     const fam = orcaAgent.agent.toLowerCase();
-    const match = sessions.find((s) => {
-      if (fam.includes('claude')) return s.latest.agent === 'claude' || s.latest.ep.includes('/v1/messages');
-      if (fam.includes('codex')) return s.latest.agent === 'codex' || s.latest.ep.includes('/v1/responses');
+    const match = sessions.find((entry) => {
+      if (fam.includes('claude')) return entry.agent === 'claude' || entry.ep.includes('/v1/messages');
+      if (fam.includes('codex')) return entry.agent === 'codex' || entry.ep.includes('/v1/responses');
       return false;
     });
     if (match) {
@@ -353,19 +366,22 @@ async function buildPayload(orca, { sessionKey = '', force = false } = {}) {
   const sessionRecords = selectedKey
     ? loaded.records.filter((r) => (r.session || '(no-session)') === selectedKey)
     : [];
-  const summary = summarize(sessionRecords);
-  const latest = sessionRecords[sessionRecords.length - 1] || null;
-  const latestWithParts = [...sessionRecords].reverse().find((r) => r.upParts) || null;
+  const groups = Map.groupBy(sessionRecords, (r) => r.kind);
+  const chats = groups.get('chat') || [];
+  const byKind = Array.from(groups, ([kind, items]) => ({ kind, ...summarize(items) }));
+  const summary = byKind.find((group) => group.kind === 'chat') || summarize([]);
+  const latest = chats.findLast((r) => !r.canceled) || null;
+  const latestWithParts = chats.findLast((r) => !r.canceled && r.upParts);
   const limits = resolveCompaction(latest, loaded.compacts);
 
   // Today's per-model rollup
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const todayRecords = loaded.records.filter((r) => r.ts >= todayStart);
+  const todayRecords = loaded.records.filter((r) => r.kind === 'chat' && r.ts >= todayStart);
   const todaySummary = summarize(todayRecords);
   const modelMap = new Map();
   for (const r of todayRecords) {
-    const k = `${r.provider}/${baseModel(r.model)}`;
+    const k = `${r.provider}/${baseModel(r.served || r.model)}`;
     if (!modelMap.has(k)) modelMap.set(k, []);
     modelMap.get(k).push(r);
   }
@@ -386,22 +402,18 @@ async function buildPayload(orca, { sessionKey = '', force = false } = {}) {
     mode,
     selectedKey,
     orcaAgent,
-    sessions: sessions.map((s) => ({
-      key: s.key,
-      count: s.count,
-      errs: s.errs,
-      agent: s.latest.agent,
-      model: baseModel(s.latest.model),
-      t: s.latest.t,
-    })),
+    sessions,
     summary,
+    byKind,
+    requestCount: sessionRecords.length,
     todaySummary,
     latest,
+    activeAlert: currentAlert(chats.at(-1)),
     latestWithParts: latestWithParts
       ? { upBytes: latestWithParts.upBytes, upParts: latestWithParts.upParts }
       : null,
     limits,
-    trend: sessionRecords.filter((r) => !r.isErr).slice(-24).map((r) => ({
+    trend: chats.filter((r) => !r.canceled && !r.isErr && r.totalIn > 0).slice(-24).map((r) => ({
       t: r.t,
       tokPerSec: r.tokPerSec,
       ttft: r.ttft,
@@ -414,25 +426,30 @@ async function buildPayload(orca, { sessionKey = '', force = false } = {}) {
   };
 }
 
+function currentAlert(latest) {
+  if (!latest || !latest.anomalies.length) return null;
+  // Magpie timestamps the start of a request, but writes its usage on completion.
+  const age = Date.now() - (latest.ts + latest.ms);
+  return age >= 0 && age < STATUS_ALERT_MS ? latest.anomalies[0] : null;
+}
+
 function statusFromPayload(p) {
   if (p.error) {
     return { text: 'Magpie —', tone: 'danger', tooltip: p.error };
   }
   if (!p.latest) {
-    return { text: '等待 Magpie 请求', tone: 'neutral', tooltip: 'Magpie Speed — 暂无会话记录' };
+    return { text: '等待主对话请求', tone: 'neutral', tooltip: 'Magpie Speed — 暂无主对话记录' };
   }
   const sps = fmtSpeed(p.latest.tokPerSec ?? p.summary.avgSpeed);
   const ttft = fmtMs(p.latest.ttft);
   const cacheStr = fmtPct(p.summary.cacheHit);
-  const flag = p.summary.errs > 0 ? ` 错${p.summary.errs}` : p.summary.anomalies > 0 ? ` 警${p.summary.anomalies}` : '';
+  let tone = p.summary.cacheHit >= 0.7 ? 'success' : 'neutral';
+  let flag = '';
+  if (p.activeAlert) {
+    tone = p.latest.isErr ? 'danger' : 'warning';
+    flag = p.latest.isErr ? ' 错误' : ` ${p.activeAlert.label}`;
+  }
   const text = `${sps} t/s · ${ttft} · ${cacheStr}${flag}`.slice(0, 64);
-  const tone = p.latest.isErr || p.summary.errs > 0
-    ? 'danger'
-    : p.latest.slowTtft || p.summary.anomalies > 0
-      ? 'warning'
-      : p.summary.cacheHit != null && p.summary.cacheHit >= 0.7
-        ? 'success'
-        : 'accent';
   const model = baseModel(p.latest.served || p.latest.model);
   const tooltip = `Magpie (${p.latest.agent}) · ${model} · effort: ${p.latest.effort || 'default'} · ${p.summary.reqs} reqs`.slice(0, 256);
   return { text, tone, tooltip };

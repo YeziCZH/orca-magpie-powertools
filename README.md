@@ -31,7 +31,7 @@ Review the displayed permission fingerprint and re-run with `--approve <fingerpr
 Under **Settings → Plugins → Magpie Speed**:
 
 - `magpieDir`: Override the Magpie config directory (defaults to `~/.config/magpie`).
-- `slowTtftMs`: Threshold in milliseconds for flagging slow TTFT (default `8000`).
+- `slowTtftMs`: Threshold in milliseconds for flagging slow TTFT (default `15000`).
 
 ## Uninstall
 

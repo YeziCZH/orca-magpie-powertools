@@ -60,7 +60,7 @@
         "title": "Slow TTFT warning threshold (ms)",
         "description": "Requests with TTFT at or above this value are flagged.",
         "type": "number",
-        "default": 8000
+        "default": 15000
       }
     ]
   },
